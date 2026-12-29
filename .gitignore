@@ -11,3 +11,8 @@ tools/*.exe
 *.sqlite*
 backups/
 node_modules/
+build/
+dist/
+*.spec
+bin/
+static/aftercut.ico

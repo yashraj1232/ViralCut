@@ -1536,11 +1536,12 @@
 
     <div class="mode-pill" role="tablist" aria-label="Workspace mode">
       <button type="button" id="pill-studio" class="active" role="tab" aria-selected="true">Studio Workspace</button>
+      <a href="/classic" style="display:inline-flex;align-items:center;height:28px;padding:0 14px;border-radius:999px;font-size:12px;font-weight:500;color:var(--text-secondary);white-space:nowrap;">Aftercut Studio UI</a>
       <button type="button" id="pill-landing" role="tab" aria-selected="false">Public Landing Page</button>
     </div>
 
     <div class="topbar-right">
-      <span class="ai-badge" id="ai-status-badge"><i></i> <span id="ai-badge-text">Gemini Ready</span></span>
+      <button type="button" class="ai-badge" id="ai-status-badge" title="Open AI &amp; Ollama Settings" style="cursor:pointer;"><i></i> <span id="ai-badge-text">AI Settings</span></button>
       <button type="button" class="btn btn-gradient" id="header-download-btn">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         Download
@@ -1789,11 +1790,68 @@
           <!-- TAB 2: AI TITLES & HINGLISH -->
           <div class="tab-pane" id="tab-ai" hidden>
             <div class="glass-card" style="display:flex; flex-direction:column; gap:9px;">
-              <div class="section-label" style="margin:0;"><span>AI Brain Engine</span></div>
-              <div class="seg-toggle" id="ai-mode-toggle">
-                <button type="button" data-mode="cloud" class="active">Cloud Gemini</button>
-                <button type="button" data-mode="ollama">Ollama Local</button>
+              <div class="section-label" style="margin:0;"><span>AI Brain Engine</span><span id="ollama-dot" style="font-family:var(--mono); font-size:10px; color:var(--text-muted);">checking…</span></div>
+              <label class="mini-field">Provider
+                <select id="ai-provider-select">
+                  <option value="ollama">Ollama Local (Offline)</option>
+                  <option value="gemini">Google Gemini API</option>
+                  <option value="openai">OpenAI-Compatible (OpenAI / Groq / OpenRouter / LM Studio)</option>
+                  <option value="anthropic">Anthropic Claude API</option>
+                </select>
+              </label>
+
+              <div id="ai-cfg-ollama" style="display:flex; flex-direction:column; gap:7px;">
+                <label class="mini-field">Ollama URL
+                  <input class="input" id="ollama-url-input" type="url" value="http://localhost:11434" placeholder="http://localhost:11434" style="height:28px; font-size:11px;">
+                </label>
+                <div style="display:flex; gap:6px; align-items:flex-end;">
+                  <label class="mini-field" style="flex:1;">Local Model
+                    <select id="ollama-model-select" style="height:28px; font-size:11px;">
+                      <option value="llama3.2:3b">llama3.2:3b</option>
+                    </select>
+                  </label>
+                  <button type="button" class="btn btn-secondary" id="ollama-refresh-btn" style="height:28px; padding:0 9px; font-size:11px;" title="Refresh installed Ollama models">↻</button>
+                </div>
+                <label class="mini-field">Custom Model Tag (optional)
+                  <input class="input" id="ollama-model-custom" type="text" placeholder="e.g. qwen2.5:3b, gemma3:4b" style="height:28px; font-size:11px;">
+                </label>
               </div>
+
+              <div id="ai-cfg-gemini" hidden style="display:flex; flex-direction:column; gap:7px;">
+                <label class="mini-field">Gemini API Key <span id="gemini-key-state" style="color:var(--emerald); font-size:10px;"></span>
+                  <input class="input" id="gemini-key-input" type="password" placeholder="AIza... (saved locally only)" style="height:28px; font-size:11px;" autocomplete="off">
+                </label>
+                <label class="mini-field">Gemini Model
+                  <input class="input" id="gemini-model-input" type="text" value="gemini-2.5-flash" placeholder="gemini-2.5-flash" style="height:28px; font-size:11px;">
+                </label>
+              </div>
+
+              <div id="ai-cfg-openai" hidden style="display:flex; flex-direction:column; gap:7px;">
+                <label class="mini-field">API Base URL
+                  <input class="input" id="openai-url-input" type="url" value="https://api.openai.com/v1" placeholder="https://api.groq.com/openai/v1" style="height:28px; font-size:11px;">
+                </label>
+                <label class="mini-field">API Key <span id="openai-key-state" style="color:var(--emerald); font-size:10px;"></span>
+                  <input class="input" id="openai-key-input" type="password" placeholder="sk-... (optional for LM Studio)" style="height:28px; font-size:11px;" autocomplete="off">
+                </label>
+                <label class="mini-field">Model
+                  <input class="input" id="openai-model-input" type="text" value="gpt-4o-mini" placeholder="gpt-4o-mini" style="height:28px; font-size:11px;">
+                </label>
+              </div>
+
+              <div id="ai-cfg-anthropic" hidden style="display:flex; flex-direction:column; gap:7px;">
+                <label class="mini-field">Anthropic API Key <span id="anthropic-key-state" style="color:var(--emerald); font-size:10px;"></span>
+                  <input class="input" id="anthropic-key-input" type="password" placeholder="sk-ant-... (saved locally only)" style="height:28px; font-size:11px;" autocomplete="off">
+                </label>
+                <label class="mini-field">Model
+                  <input class="input" id="anthropic-model-input" type="text" value="claude-3-5-sonnet-latest" placeholder="claude-3-5-sonnet-latest" style="height:28px; font-size:11px;">
+                </label>
+              </div>
+
+              <div class="row-2">
+                <button type="button" class="btn btn-secondary" id="ai-save-btn" style="height:28px; font-size:11px;">Save Settings</button>
+                <button type="button" class="btn btn-secondary" id="ai-test-btn" style="height:28px; font-size:11px;">Test Connection</button>
+              </div>
+
               <label class="mini-field">Game Title
                 <input class="input" id="game-title" type="text" value="GTA VI" placeholder="e.g. GTA VI, Valorant, BGMI" style="height:30px;">
               </label>
@@ -2215,25 +2273,149 @@
     $("crop-select").addEventListener("change", e => syncCropUi(e.target.value));
 
     /* ============================
-       AI MODE & SRT LANGUAGE
+       AI PROVIDER & OLLAMA SETTINGS
     ============================ */
+    const AI_LABELS = {
+      ollama: "Ollama Local",
+      gemini: "Gemini API",
+      openai: "OpenAI-Compat",
+      anthropic: "Claude API",
+    };
+
     function setAiMode(mode) {
-      state.aiMode = mode;
-      for (const btn of $("ai-mode-toggle").querySelectorAll("button")) {
-        btn.classList.toggle("active", btn.dataset.mode === mode);
-      }
+      const normalized = ["ollama", "gemini", "openai", "anthropic"].includes(mode)
+        ? mode
+        : (mode === "cloud" ? "gemini" : "ollama");
+      state.aiMode = normalized;
+      if ($("ai-provider-select")) $("ai-provider-select").value = normalized;
+      $("ai-cfg-ollama").hidden = normalized !== "ollama";
+      $("ai-cfg-gemini").hidden = normalized !== "gemini";
+      $("ai-cfg-openai").hidden = normalized !== "openai";
+      $("ai-cfg-anthropic").hidden = normalized !== "anthropic";
       const badge = $("ai-status-badge");
-      if (mode === "ollama") {
+      if (normalized === "ollama") {
         badge.classList.add("offline");
-        $("ai-badge-text").textContent = "Ollama Local";
       } else {
         badge.classList.remove("offline");
-        $("ai-badge-text").textContent = "Gemini Ready";
+      }
+      $("ai-badge-text").textContent = AI_LABELS[normalized] || "AI Settings";
+    }
+
+    $("ai-status-badge").addEventListener("click", () => {
+      setView("studio");
+      switchTab("ai");
+    });
+    $("ai-provider-select").addEventListener("change", e => setAiMode(e.target.value));
+
+    function populateOllamaModels(models, selectedModel) {
+      const sel = $("ollama-model-select");
+      const list = Array.isArray(models) && models.length ? models : [selectedModel || "llama3.2:3b"];
+      sel.replaceChildren(...list.map(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        return opt;
+      }));
+      if (selectedModel && list.includes(selectedModel)) {
+        sel.value = selectedModel;
+      } else if (selectedModel && !models?.length) {
+        sel.value = selectedModel;
       }
     }
-    $("ai-mode-toggle").addEventListener("click", e => {
-      const btn = e.target.closest("[data-mode]");
-      if (btn) setAiMode(btn.dataset.mode);
+
+    function applyAiSettingsView(settings, ollamaInfo) {
+      if (settings) {
+        $("ollama-url-input").value = settings.ollama_url || "http://localhost:11434";
+        $("gemini-model-input").value = settings.gemini_model || "gemini-2.5-flash";
+        $("openai-url-input").value = settings.openai_base_url || "https://api.openai.com/v1";
+        $("openai-model-input").value = settings.openai_model || "gpt-4o-mini";
+        $("anthropic-model-input").value = settings.anthropic_model || "claude-3-5-sonnet-latest";
+        $("gemini-key-state").textContent = settings.has_gemini_key ? "· saved" : "";
+        $("openai-key-state").textContent = settings.has_openai_key ? "· saved" : "";
+        $("anthropic-key-state").textContent = settings.has_anthropic_key ? "· saved" : "";
+        setAiMode(settings.provider || "ollama");
+      }
+      if (ollamaInfo) {
+        const dot = $("ollama-dot");
+        if (ollamaInfo.online) {
+          dot.textContent = `ollama online (${ollamaInfo.models?.length || 0})`;
+          dot.style.color = "var(--emerald)";
+        } else {
+          dot.textContent = "ollama offline";
+          dot.style.color = "var(--amber)";
+        }
+        populateOllamaModels(ollamaInfo.models, settings?.ollama_model || $("ollama-model-select").value);
+      }
+    }
+
+    async function refreshAiStatus() {
+      try {
+        const data = await api("/api/ai/status");
+        applyAiSettingsView(data.settings, data.ollama);
+      } catch {
+        $("ollama-dot").textContent = "offline";
+        $("ollama-dot").style.color = "var(--amber)";
+      }
+    }
+
+    function buildAiSettingsPayload() {
+      const customOllama = $("ollama-model-custom").value.trim();
+      return {
+        provider: state.aiMode,
+        ollama_url: $("ollama-url-input").value.trim() || "http://localhost:11434",
+        ollama_model: customOllama || $("ollama-model-select").value || "llama3.2:3b",
+        gemini_api_key: $("gemini-key-input").value.trim(),
+        gemini_model: $("gemini-model-input").value.trim() || "gemini-2.5-flash",
+        openai_base_url: $("openai-url-input").value.trim() || "https://api.openai.com/v1",
+        openai_api_key: $("openai-key-input").value.trim(),
+        openai_model: $("openai-model-input").value.trim() || "gpt-4o-mini",
+        anthropic_api_key: $("anthropic-key-input").value.trim(),
+        anthropic_model: $("anthropic-model-input").value.trim() || "claude-3-5-sonnet-latest",
+      };
+    }
+
+    $("ollama-refresh-btn").addEventListener("click", refreshAiStatus);
+    $("ai-save-btn").addEventListener("click", async () => {
+      showMsg($("ai-error"), "");
+      try {
+        const saved = await api("/api/ai/settings", buildAiSettingsPayload());
+        $("gemini-key-input").value = "";
+        $("openai-key-input").value = "";
+        $("anthropic-key-input").value = "";
+        applyAiSettingsView(saved, null);
+        showMsg($("ai-status"), `Saved locally (${AI_LABELS[saved.provider] || saved.provider}).`);
+        toast("AI settings saved locally!");
+      } catch (err) {
+        showMsg($("ai-error"), err.message);
+      }
+    });
+    $("ai-test-btn").addEventListener("click", async () => {
+      showMsg($("ai-error"), "");
+      showMsg($("ai-status"), `Testing ${AI_LABELS[state.aiMode] || state.aiMode}…`);
+      try {
+        const p = buildAiSettingsPayload();
+        const model = p.provider === "ollama" ? p.ollama_model
+          : p.provider === "gemini" ? p.gemini_model
+          : p.provider === "openai" ? p.openai_model
+          : p.anthropic_model;
+        const apiKey = p.provider === "gemini" ? p.gemini_api_key
+          : p.provider === "openai" ? p.openai_api_key
+          : p.provider === "anthropic" ? p.anthropic_api_key
+          : "";
+        const res = await api("/api/ai/test", {
+          provider: p.provider,
+          ollama_url: p.ollama_url,
+          base_url: p.openai_base_url,
+          model,
+          api_key: apiKey || undefined,
+        });
+        if (res.models) applyAiSettingsView(null, { online: true, models: res.models });
+        showMsg($("ai-status"), res.message || "Connection OK!");
+        toast("AI connection verified!");
+      } catch (err) {
+        showMsg($("ai-status"), "");
+        showMsg($("ai-error"), err.message);
+      }
     });
 
     $("srt-lang-toggle").addEventListener("click", e => {
@@ -2937,8 +3119,17 @@
       if (!state.clip) return;
       $("ai-enhance-btn").disabled = true;
       showMsg($("ai-error"), "");
-      showMsg($("ai-status"), `Calling ${state.aiMode === "ollama" ? "Ollama Local" : "Gemini"}…`);
+      showMsg($("ai-status"), `Calling ${AI_LABELS[state.aiMode] || state.aiMode}…`);
       try {
+        const cfg = buildAiSettingsPayload();
+        const activeModel = cfg.provider === "ollama" ? cfg.ollama_model
+          : cfg.provider === "gemini" ? cfg.gemini_model
+          : cfg.provider === "openai" ? cfg.openai_model
+          : cfg.anthropic_model;
+        const activeKey = cfg.provider === "gemini" ? cfg.gemini_api_key
+          : cfg.provider === "openai" ? cfg.openai_api_key
+          : cfg.provider === "anthropic" ? cfg.anthropic_api_key
+          : "";
         const res = await api("/api/ai-enhance", {
           project_id: state.project.id,
           clip_id: state.clip.id,
@@ -2946,6 +3137,10 @@
           english_srt: state.englishSrt || $("srt-textarea").value,
           clip_duration: state.clip.end - state.clip.start,
           mode: state.aiMode,
+          ollama_url: cfg.ollama_url,
+          base_url: cfg.openai_base_url,
+          model: activeModel,
+          api_key: activeKey || undefined,
         });
         populateAiData(res);
         Object.assign(state.clip, {
@@ -3077,10 +3272,6 @@
        INIT HEALTH & ASSETS
     ============================ */
     api("/api/health").then(info => {
-      if (info.hasServerGeminiKey === false) {
-        $("ai-status-badge").classList.add("offline");
-        $("ai-badge-text").textContent = "Ollama / Key";
-      }
       const overlays = info?.assets?.overlays || [];
       overlays.forEach(o => {
         const opt = document.createElement("option");
@@ -3088,6 +3279,7 @@
         opt.textContent = `${o.name} (${o.blend})`;
         $("overlay-select").append(opt);
       });
+      refreshAiStatus();
     }).catch(() => {
       $("ai-status-badge").classList.add("offline");
       $("ai-badge-text").textContent = "Offline Mode";

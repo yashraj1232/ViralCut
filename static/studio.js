@@ -443,3 +443,129 @@ get("youtube-form").addEventListener("submit", async event => {
     setWorking(false);
   }
 });
+
+// Multi-provider AI & Offline Ollama controls for classic Aftercut Studio UI
+(function setupClassicAi() {
+  const providerEl = get("ai-classic-provider");
+  if (!providerEl) return;
+  const modelEl = get("ai-classic-model");
+  const urlEl = get("ai-classic-url");
+  const keyEl = get("ai-classic-key");
+  const statusEl = get("ai-classic-status");
+  const errEl = get("ai-classic-error");
+  const outEl = get("ai-classic-output");
+  let cachedSettings = null;
+
+  function syncFields(settings) {
+    const p = providerEl.value;
+    if (p === "ollama") {
+      modelEl.value = settings?.ollama_model || "llama3.2:3b";
+      urlEl.value = settings?.ollama_url || "http://localhost:11434";
+    } else if (p === "gemini") {
+      modelEl.value = settings?.gemini_model || "gemini-2.5-flash";
+      urlEl.value = "";
+    } else if (p === "openai") {
+      modelEl.value = settings?.openai_model || "gpt-4o-mini";
+      urlEl.value = settings?.openai_base_url || "https://api.openai.com/v1";
+    } else {
+      modelEl.value = settings?.anthropic_model || "claude-3-5-sonnet-latest";
+      urlEl.value = "";
+    }
+  }
+
+  function payload() {
+    const p = providerEl.value;
+    const out = { provider: p };
+    const m = modelEl.value.trim();
+    const u = urlEl.value.trim();
+    const k = keyEl.value.trim();
+    if (p === "ollama") {
+      if (m) out.ollama_model = m;
+      if (u) out.ollama_url = u;
+    } else if (p === "gemini") {
+      if (m) out.gemini_model = m;
+      if (k) out.gemini_api_key = k;
+    } else if (p === "openai") {
+      if (m) out.openai_model = m;
+      if (u) out.openai_base_url = u;
+      if (k) out.openai_api_key = k;
+    } else {
+      if (m) out.anthropic_model = m;
+      if (k) out.anthropic_api_key = k;
+    }
+    return out;
+  }
+
+  providerEl.addEventListener("change", () => syncFields(cachedSettings));
+
+  api("/api/ai/status").then(data => {
+    cachedSettings = data.settings;
+    providerEl.value = data.settings?.provider || "ollama";
+    syncFields(cachedSettings);
+    const ollama = data.ollama || {};
+    statusEl.textContent = ollama.online
+      ? `Ollama online (${(ollama.models || []).length} local model(s) ready). Active: ${providerEl.value}.`
+      : `Ollama offline at ${ollama.url || "http://localhost:11434"}. You can still use Gemini / OpenAI-compatible / Claude APIs.`;
+  }).catch(() => {
+    statusEl.textContent = "AI status unavailable. Check local server.";
+  });
+
+  get("ai-classic-save")?.addEventListener("click", async () => {
+    fail(errEl, "");
+    try {
+      cachedSettings = await api("/api/ai/settings", payload());
+      keyEl.value = "";
+      statusEl.textContent = `Saved AI settings locally (${cachedSettings.provider}).`;
+    } catch (error) {
+      fail(errEl, error.message);
+    }
+  });
+
+  get("ai-classic-test")?.addEventListener("click", async () => {
+    fail(errEl, "");
+    statusEl.textContent = `Testing ${providerEl.value}…`;
+    try {
+      const res = await api("/api/ai/test", {
+        provider: providerEl.value,
+        model: modelEl.value.trim() || undefined,
+        ollama_url: providerEl.value === "ollama" ? (urlEl.value.trim() || undefined) : undefined,
+        base_url: providerEl.value === "openai" ? (urlEl.value.trim() || undefined) : undefined,
+        api_key: keyEl.value.trim() || undefined,
+      });
+      statusEl.textContent = res.message || "Connected!";
+    } catch (error) {
+      fail(errEl, error.message);
+    }
+  });
+
+  get("ai-classic-generate")?.addEventListener("click", async () => {
+    if (!state.clip) {
+      fail(errEl, "Analyze or open a highlight clip first.");
+      return;
+    }
+    fail(errEl, "");
+    statusEl.textContent = `Generating with ${providerEl.value}…`;
+    try {
+      const res = await api("/api/ai-enhance", {
+        project_id: state.project?.id,
+        clip_id: state.clip?.id,
+        game_title: state.project?.name || "Gameplay",
+        english_srt: get("caption-srt")?.value || state.clip?.srt || "",
+        clip_duration: Math.max(1, (state.clip.end || 12) - (state.clip.start || 0)),
+        mode: providerEl.value,
+        model: modelEl.value.trim() || undefined,
+        ollama_url: providerEl.value === "ollama" ? (urlEl.value.trim() || undefined) : undefined,
+        base_url: providerEl.value === "openai" ? (urlEl.value.trim() || undefined) : undefined,
+        api_key: keyEl.value.trim() || undefined,
+      });
+      if (res.hinglish_srt && get("caption-srt")) get("caption-srt").value = res.hinglish_srt;
+      outEl.hidden = false;
+      outEl.textContent =
+        `Hook: ${res.opening_hook || ""}\n\n` +
+        `Viral Titles:\n- ${(res.viral_titles || []).join("\n- ")}`;
+      statusEl.textContent = `Generated via ${res.provider} (${res.model}). Hinglish SRT loaded into the caption box.`;
+    } catch (error) {
+      fail(errEl, error.message);
+    }
+  });
+})();

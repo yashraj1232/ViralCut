@@ -4,18 +4,25 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import math
 import mimetypes
+import os
 from pathlib import Path
 import re
 import shutil
+import socket
+import subprocess
 import sys
-from threading import RLock
+from threading import RLock, Thread
 from time import time
+from urllib.error import URLError
 from urllib.parse import unquote, urlsplit
+from urllib.request import urlopen
 from uuid import uuid4
 import webbrowser
+import zipfile
 
 import config
 from core_engine import media_core
@@ -422,15 +429,32 @@ class AftercutProHandler(BaseHTTPRequestHandler):
                     202,
                 )
                 return
+            if route == "/api/ai/settings":
+                body = self._read_json()
+                config.save_ai_settings(body)
+                self._send_json(config.public_ai_settings(), 200)
+                return
+            if route == "/api/ai/test":
+                body = self._read_json()
+                result = ai_brain.test_connection(
+                    mode=body.get("provider") or body.get("mode") or None,
+                    api_key=body.get("api_key") or None,
+                    base_url=body.get("base_url") or body.get("openai_base_url") or None,
+                    ollama_url=body.get("ollama_url") or None,
+                    model=body.get("model") or None,
+                )
+                self._send_json(result, 200)
+                return
             if route == "/api/ai-enhance":
                 body = self._read_json()
                 result = ai_brain.generate_viral_package(
                     english_srt=str(body.get("english_srt") or body.get("srt") or ""),
                     game_title=str(body.get("game_title") or "Gameplay"),
                     clip_duration=float(body.get("clip_duration") or 12.0),
-                    mode=str(body.get("mode") or "cloud"),
+                    mode=body.get("mode") or body.get("provider") or None,
                     api_key=body.get("api_key") or None,
                     ollama_url=body.get("ollama_url") or None,
+                    base_url=body.get("base_url") or body.get("openai_base_url") or None,
                     model=body.get("model") or None,
                 )
                 project_id = str(body.get("project_id") or "")
@@ -458,20 +482,56 @@ class AftercutProHandler(BaseHTTPRequestHandler):
             raise ApiError("Endpoint not found.", 404)
 
         if route == "/api/health":
+            ai_cfg = config.public_ai_settings()
             self._send_json(
                 {
                     "app": "Aftercut Pro",
+                    "available": bool(self.studio.support.get("ffmpeg")),
                     **self.studio.support,
                     "demo": config.DEMO_VIDEO.is_file(),
                     "maxBytes": config.MAX_UPLOAD_BYTES,
-                    "ollamaUrl": config.OLLAMA_URL,
-                    "ollamaModel": config.OLLAMA_MODEL,
-                    "geminiModel": config.GEMINI_MODEL,
-                    "hasServerGeminiKey": bool(config.GEMINI_API_KEY),
+                    "ollamaUrl": ai_cfg["ollama_url"],
+                    "ollamaModel": ai_cfg["ollama_model"],
+                    "geminiModel": ai_cfg["gemini_model"],
+                    "hasServerGeminiKey": bool(ai_cfg["has_gemini_key"]),
+                    "ai": ai_cfg,
                     "assets": fx_and_memes.list_available_assets(),
                 },
                 head=head,
             )
+            return
+        if route == "/api/ai/status":
+            ai_cfg = config.public_ai_settings()
+            ollama = ai_brain.list_ollama_models(str(ai_cfg["ollama_url"]))
+            self._send_json({"settings": ai_cfg, "ollama": ollama}, head=head)
+            return
+        if route == "/api/ai/settings":
+            self._send_json(config.public_ai_settings(), head=head)
+            return
+        if route == "/api/account":
+            self._send_json({"local": True, "signedIn": False, "user": None, "credits": None}, head=head)
+            return
+        if route == "/api/download-local":
+            buf = io.BytesIO()
+            skip_dirs = {".git", "node_modules", "__pycache__", "recordings", "dist", "build", ".venv", "venv"}
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                for item in config.ROOT.rglob("*"):
+                    if not item.is_file():
+                        continue
+                    rel = item.relative_to(config.ROOT)
+                    if any(part in skip_dirs for part in rel.parts):
+                        continue
+                    if rel.name == ".env" or item.suffix == ".pyc":
+                        continue
+                    zf.write(item, arcname=f"Aftercut-Pro/{rel.as_posix()}")
+            data = buf.getvalue()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Disposition", 'attachment; filename="Aftercut-Pro-Local.zip"')
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if not head:
+                self.wfile.write(data)
             return
         if route == "/api/assets":
             self._send_json(fx_and_memes.list_available_assets(), head=head)
@@ -504,6 +564,12 @@ class AftercutProHandler(BaseHTTPRequestHandler):
         if match := re.fullmatch(r"/src/services/([A-Za-z0-9._-]+\.js)", route):
             self._send_file(config.ROOT / "src" / "services" / match.group(1), head=head)
             return
+        if route in {"/classic", "/aftercut-studio"}:
+            self._send_file(config.STATIC_DIR / "index.html", head=head)
+            return
+        if route == "/site":
+            self._send_file(config.STATIC_DIR / "site.html", head=head)
+            return
         if route in {"/", "/studio", "/index.html"}:
             self._send_file(config.FRONTEND_DIR / "index.html", head=head)
             return
@@ -533,24 +599,111 @@ class AftercutProHandler(BaseHTTPRequestHandler):
         self._run(head=False)
 
 
+def _is_aftercut_running(host: str, port: int) -> bool:
+    try:
+        with urlopen(f"http://{host}:{port}/api/health", timeout=1.5) as resp:
+            return b"Aftercut Pro" in resp.read()
+    except (URLError, OSError, ValueError):
+        return False
+
+
+def _pick_port(host: str, preferred: int) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        try:
+            sock.bind((host, preferred))
+            return preferred
+        except OSError:
+            sock.bind((host, 0))
+            return int(sock.getsockname()[1])
+
+
+def _find_chromium_app_binary() -> str | None:
+    if os.name == "nt":
+        candidates = [
+            Path(os.environ.get("ProgramFiles(x86)", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(os.environ.get("ProgramFiles", "")) / "Microsoft" / "Edge" / "Application" / "msedge.exe",
+            Path(os.environ.get("ProgramFiles", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+            Path(os.environ.get("LocalAppData", "")) / "Google" / "Chrome" / "Application" / "chrome.exe",
+        ]
+        for path in candidates:
+            if path.is_file():
+                return str(path)
+    for name in ("msedge", "microsoft-edge", "google-chrome", "chromium"):
+        found = shutil.which(name)
+        if found:
+            return found
+    return None
+
+
+def _open_app_window(url: str, title: str = "Aftercut Pro") -> None:
+    """Open URL as a standalone desktop app window (Edge/Chrome --app), falling back to browser."""
+    browser = _find_chromium_app_binary()
+    if browser:
+        try:
+            subprocess.Popen(
+                [browser, f"--app={url}", "--window-size=1360,860", "--disable-extensions"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            return
+        except OSError:
+            pass
+    webbrowser.open(url)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Aftercut Pro Local Studio Server")
     parser.add_argument("--host", default=config.HOST)
-    parser.add_argument("--port", type=int, default=config.PORT)
+    parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--open", action="store_true", help="Open the studio in the browser")
+    parser.add_argument("--app", action="store_true", help="Open the studio as a standalone desktop app window")
+    parser.add_argument("--classic", action="store_true", help="Open the classic Aftercut Studio UI (/classic)")
     args = parser.parse_args()
 
+    requested_port = args.port if args.port is not None else config.PORT
+    route_suffix = "/classic" if args.classic else "/"
+    desktop_mode = args.app or config.IS_FROZEN
+
+    if _is_aftercut_running(args.host, requested_port):
+        url = f"http://{args.host}:{requested_port}{route_suffix}"
+        print(f"Aftercut Pro is already running at {url}", flush=True)
+        if desktop_mode:
+            _open_app_window(url)
+        elif args.open:
+            webbrowser.open(url)
+        return
+
+    port = requested_port if args.port is not None else _pick_port(args.host, requested_port)
     studio = StudioState(config.RECORDINGS_DIR)
-    server = ThreadingHTTPServer((args.host, args.port), AftercutProHandler)
+    server = ThreadingHTTPServer((args.host, port), AftercutProHandler)
     server.daemon_threads = True
     server.studio = studio  # type: ignore[attr-defined]
 
-    url = f"http://{args.host}:{args.port}"
+    url = f"http://{args.host}:{port}{route_suffix}"
     print(f"Aftercut Pro running at {url}", flush=True)
     print(f"Recordings folder: {config.RECORDINGS_DIR}", flush=True)
     print(f"FFmpeg: {'ready' if studio.support['ffmpeg'] else 'missing'} | Speech: {'ready' if studio.support['speech'] else 'manual only'}", flush=True)
-    if args.open:
+
+    if desktop_mode:
+        try:
+            import webview  # type: ignore[import-not-found]
+        except ImportError:
+            webview = None
+        if webview is not None:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                webview.create_window("Aftercut Pro", url, width=1360, height=860, min_size=(960, 640))
+                webview.start()
+            finally:
+                server.shutdown()
+                studio.pool.shutdown(wait=False)
+                server.server_close()
+            return
+        _open_app_window(url)
+    elif args.open:
         webbrowser.open(url)
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
