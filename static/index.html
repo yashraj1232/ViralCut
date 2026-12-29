@@ -18,8 +18,8 @@
         <span>AFTERCUT<span class="brand-accent">.</span><small>STUDIO</small></span>
       </a>
       <nav aria-label="Workspace">
-        <a class="nav-link" href="/dashboard">Dashboard</a>
-        <a class="nav-link current" href="#workspace"><span class="nav-icon" aria-hidden="true">▧</span> Studio</a>
+        <a class="nav-link" href="/">Pro Studio</a>
+        <a class="nav-link current" href="#workspace"><span class="nav-icon" aria-hidden="true">▧</span> Aftercut Studio</a>
         <button id="history-open" class="nav-link" type="button"><span class="nav-icon" aria-hidden="true">▤</span> Recordings</button>
       </nav>
       <span id="local-status" class="local-status"><i></i> LOCAL STUDIO</span>
@@ -139,6 +139,30 @@
           <label for="caption-srt">SRT captions, timed from the start of the selected clip</label>
           <textarea id="caption-srt" rows="6" maxlength="14000" placeholder="1&#10;00:00:00,000 --> 00:00:02,000&#10;Caption text"></textarea>
           <label class="switch-label"><input id="burn" type="checkbox" checked><span class="switch-ui" aria-hidden="true"></span><span>Burn captions into video</span></label>
+        </details>
+        <details class="caption-editor">
+          <summary>AI Titles, Hook &amp; Hinglish (Ollama Offline / Cloud API)</summary>
+          <p id="ai-classic-status" role="status">Configure local Ollama (offline) or connect Gemini / OpenAI-compatible / Anthropic API.</p>
+          <div class="edit-grid">
+            <label for="ai-classic-provider">Provider
+              <select id="ai-classic-provider">
+                <option value="ollama">Ollama Local (Offline)</option>
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI-Compatible (OpenAI / Groq / OpenRouter)</option>
+                <option value="anthropic">Anthropic Claude API</option>
+              </select>
+            </label>
+            <label for="ai-classic-model">Model<input id="ai-classic-model" type="text" placeholder="llama3.2:3b or gemini-2.5-flash"></label>
+            <label for="ai-classic-url">URL (Ollama / OpenAI base)<input id="ai-classic-url" type="url" placeholder="http://localhost:11434"></label>
+            <label for="ai-classic-key">API Key (saved locally)<input id="ai-classic-key" type="password" autocomplete="off" placeholder="Optional for Ollama"></label>
+          </div>
+          <div class="export-actions" style="margin-top:10px;">
+            <button id="ai-classic-save" class="button secondary" type="button">Save AI settings</button>
+            <button id="ai-classic-test" class="button secondary" type="button">Test connection</button>
+            <button id="ai-classic-generate" class="button primary" type="button">Generate viral package ↗</button>
+          </div>
+          <p id="ai-classic-error" class="error-text" role="alert" hidden></p>
+          <pre id="ai-classic-output" style="white-space:pre-wrap;font-size:12px;opacity:.9;margin-top:8px;" hidden></pre>
         </details>
         <div class="export-actions">
           <button id="refresh-preview" class="button secondary" type="button">Update preview</button>

@@ -1,10 +1,11 @@
-"""Hybrid Cloud Gemini (BYOK) + Offline Local Ollama AI brain for Aftercut Pro."""
+"""Multi-provider Cloud API (Gemini, OpenAI-compatible, Anthropic) + Offline Local Ollama AI brain."""
 from __future__ import annotations
 
 import json
 import os
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 import config
@@ -53,7 +54,56 @@ SYSTEM_PROMPT = (
 
 
 class AIBrainError(Exception):
-    """Raised when Cloud Gemini or Local Ollama cannot generate enhancement JSON."""
+    """Raised when a Cloud AI API or Local Ollama cannot generate a response."""
+
+
+def _normalize_ollama_base(url: str | None) -> str:
+    base = (url or config.OLLAMA_BASE_URL or "http://localhost:11434").strip().rstrip("/")
+    for suffix in ("/api/generate", "/api/tags", "/api/chat"):
+        if base.endswith(suffix):
+            base = base[: -len(suffix)].rstrip("/")
+    return base or "http://localhost:11434"
+
+
+def _http_json(url: str, method: str = "GET", payload: dict[str, Any] | None = None, headers: dict[str, str] | None = None, timeout: int = 90) -> dict[str, Any]:
+    req_headers = {"Accept": "application/json", **(headers or {})}
+    data = None
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json")
+    req = Request(url, data=data, headers=req_headers, method=method)
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            raw = resp.read().decode("utf-8", "replace")
+            return json.loads(raw) if raw.strip() else {}
+    except HTTPError as exc:
+        detail = ""
+        try:
+            body = exc.read().decode("utf-8", "replace")[:320]
+            if body:
+                detail = f" — {body}"
+        except Exception:
+            pass
+        raise AIBrainError(f"HTTP {exc.code} from {url}{detail}") from exc
+    except (URLError, TimeoutError, OSError) as exc:
+        raise AIBrainError(f"Could not connect to {url}: {exc}") from exc
+    except ValueError as exc:
+        raise AIBrainError(f"Invalid JSON returned from {url}") from exc
+
+
+def list_ollama_models(base_url: str | None = None, timeout: int = 3) -> dict[str, Any]:
+    """Probe local Ollama and return running status + installed model names."""
+    base = _normalize_ollama_base(base_url)
+    try:
+        body = _http_json(f"{base}/api/tags", method="GET", timeout=timeout)
+        models = [
+            str(m.get("name") or "").strip()
+            for m in (body.get("models") or [])
+            if isinstance(m, dict) and str(m.get("name") or "").strip()
+        ]
+        return {"online": True, "url": base, "models": models, "error": ""}
+    except AIBrainError as exc:
+        return {"online": False, "url": base, "models": [], "error": str(exc)}
 
 
 def _build_user_prompt(english_srt: str, game_title: str, clip_duration: float) -> str:
@@ -133,78 +183,186 @@ def _normalize_result(data: dict[str, Any], english_srt: str, clip_duration: flo
     }
 
 
-def _enhance_with_gemini(prompt: str, api_key: str, model: str) -> dict[str, Any]:
-    if not api_key:
-        raise AIBrainError("Gemini API key is missing. Set GEMINI_API_KEY or switch to Offline Ollama mode.")
+def _call_ollama(prompt: str, base_url: str, model: str, system_prompt: str = SYSTEM_PROMPT, json_mode: bool = True, timeout: int = 120) -> str:
+    base = _normalize_ollama_base(base_url)
+    payload: dict[str, Any] = {
+        "model": model,
+        "system": system_prompt,
+        "prompt": prompt,
+        "stream": False,
+    }
+    if json_mode:
+        payload["format"] = "json"
     try:
-        from google import genai
-        from google.genai import types
-    except ImportError as exc:
-        raise AIBrainError("Install google-genai to use Cloud Gemini mode.") from exc
-
-    client = genai.Client(api_key=api_key)
-    try:
-        response = client.models.generate_content(
-            model=model or config.GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=SYSTEM_PROMPT,
-                response_mime_type="application/json",
-                response_schema=RESPONSE_SCHEMA,
-                temperature=0.7,
-            ),
-        )
-        return _extract_json_object(getattr(response, "text", "") or "")
-    except Exception as exc:
-        raise AIBrainError(f"Gemini request failed: {exc}") from exc
-
-
-def _enhance_with_ollama(prompt: str, endpoint: str, model: str) -> dict[str, Any]:
-    payload = json.dumps(
-        {
-            "model": model or config.OLLAMA_MODEL,
-            "system": SYSTEM_PROMPT,
-            "prompt": prompt,
-            "format": "json",
-            "stream": False,
-        }
-    ).encode("utf-8")
-    req = Request(endpoint or config.OLLAMA_URL, data=payload, headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urlopen(req, timeout=90) as resp:
-            body = json.loads(resp.read().decode("utf-8", "replace"))
-    except HTTPError as exc:
-        raise AIBrainError(f"Ollama returned HTTP {exc.code}. Ensure {model or config.OLLAMA_MODEL} is pulled.") from exc
-    except (URLError, TimeoutError, ValueError) as exc:
+        body = _http_json(f"{base}/api/generate", method="POST", payload=payload, timeout=timeout)
+    except AIBrainError as exc:
         raise AIBrainError(
-            "Local Ollama server is unreachable at http://localhost:11434. Start Ollama or switch to Cloud Gemini mode."
+            f"Local Ollama ({base}) failed for model '{model}'. Ensure Ollama is running and run: ollama pull {model}. ({exc})"
         ) from exc
-    return _extract_json_object(str(body.get("response") or ""))
+    return str(body.get("response") or "")
+
+
+def _call_gemini(prompt: str, api_key: str, model: str, system_prompt: str = SYSTEM_PROMPT, json_mode: bool = True, timeout: int = 60) -> str:
+    if not api_key:
+        raise AIBrainError("Gemini API key is missing. Add it in AI Settings or switch to Offline Ollama mode.")
+    used_model = (model or "gemini-2.5-flash").strip()
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(used_model, safe='')}:generateContent?key={quote(api_key, safe='')}"
+    gen_config: dict[str, Any] = {"temperature": 0.7}
+    if json_mode:
+        gen_config["responseMimeType"] = "application/json"
+    payload = {
+        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": gen_config,
+    }
+    body = _http_json(url, method="POST", payload=payload, timeout=timeout)
+    candidates = body.get("candidates") or []
+    if not candidates:
+        raise AIBrainError("Gemini returned no candidates.")
+    parts = ((candidates[0].get("content") or {}).get("parts")) or []
+    return "".join(str(p.get("text") or "") for p in parts)
+
+
+def _call_openai_compat(prompt: str, api_key: str, base_url: str, model: str, system_prompt: str = SYSTEM_PROMPT, json_mode: bool = True, timeout: int = 60) -> str:
+    base = (base_url or "https://api.openai.com/v1").rstrip("/")
+    is_local = any(h in base for h in ("localhost", "127.0.0.1", "0.0.0.0"))
+    if not api_key and not is_local:
+        raise AIBrainError(f"API key is missing for {base}. Add it in AI Settings or switch to Offline Ollama mode.")
+    headers: dict[str, str] = {}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    payload: dict[str, Any] = {
+        "model": model or "gpt-4o-mini",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0.7,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    url = base if base.endswith("/chat/completions") else f"{base}/chat/completions"
+    try:
+        body = _http_json(url, method="POST", payload=payload, headers=headers, timeout=timeout)
+    except AIBrainError:
+        # Some OpenAI-compatible servers reject response_format=json_object
+        if json_mode:
+            payload.pop("response_format", None)
+            body = _http_json(url, method="POST", payload=payload, headers=headers, timeout=timeout)
+        else:
+            raise
+    choices = body.get("choices") or []
+    if not choices:
+        raise AIBrainError("API returned no completion choices.")
+    return str(((choices[0].get("message") or {}).get("content")) or "")
+
+
+def _call_anthropic(prompt: str, api_key: str, model: str, system_prompt: str = SYSTEM_PROMPT, timeout: int = 60) -> str:
+    if not api_key:
+        raise AIBrainError("Anthropic API key is missing. Add it in AI Settings or switch to Offline Ollama mode.")
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+    }
+    payload = {
+        "model": model or "claude-3-5-sonnet-latest",
+        "max_tokens": 2048,
+        "system": system_prompt,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    body = _http_json("https://api.anthropic.com/v1/messages", method="POST", payload=payload, headers=headers, timeout=timeout)
+    content = body.get("content") or []
+    return "".join(str(block.get("text") or "") for block in content if isinstance(block, dict))
+
+
+def _resolve_provider(mode: str | None, settings: dict[str, str]) -> str:
+    m = (mode or settings.get("provider") or "ollama").lower().strip()
+    if m in {"ollama", "local", "offline"}:
+        return "ollama"
+    if m in {"cloud", "gemini"}:
+        return "gemini"
+    if m in {"openai", "openai_compat", "groq", "openrouter", "lmstudio"}:
+        return "openai"
+    if m in {"anthropic", "claude"}:
+        return "anthropic"
+    return "ollama"
+
+
+def test_connection(
+    mode: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+    ollama_url: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Quick connectivity check for the selected AI provider."""
+    settings = config.load_ai_settings()
+    provider = _resolve_provider(mode, settings)
+    if provider == "ollama":
+        url = _normalize_ollama_base(ollama_url or base_url or settings["ollama_url"])
+        info = list_ollama_models(url, timeout=4)
+        if not info["online"]:
+            raise AIBrainError(f"Ollama is offline at {url}. Start Ollama and try again.")
+        target_model = (model or settings["ollama_model"]).strip()
+        return {
+            "ok": True,
+            "provider": "ollama",
+            "url": url,
+            "model": target_model,
+            "models": info["models"],
+            "message": f"Ollama connected ({len(info['models'])} local model(s) installed).",
+        }
+    if provider == "gemini":
+        key = (api_key or os.getenv("GEMINI_API_KEY") or settings["gemini_api_key"]).strip()
+        used_model = (model or settings["gemini_model"]).strip()
+        _call_gemini("Reply with OK.", key, used_model, system_prompt="Reply OK.", json_mode=False, timeout=20)
+        return {"ok": True, "provider": "gemini", "model": used_model, "message": f"Gemini ({used_model}) connected."}
+    if provider == "openai":
+        key = (api_key or os.getenv("OPENAI_API_KEY") or settings["openai_api_key"]).strip()
+        url = (base_url or settings["openai_base_url"]).strip()
+        used_model = (model or settings["openai_model"]).strip()
+        _call_openai_compat("Reply with OK.", key, url, used_model, system_prompt="Reply OK.", json_mode=False, timeout=20)
+        return {"ok": True, "provider": "openai", "model": used_model, "url": url, "message": f"OpenAI-compatible ({used_model}) connected."}
+    key = (api_key or os.getenv("ANTHROPIC_API_KEY") or settings["anthropic_api_key"]).strip()
+    used_model = (model or settings["anthropic_model"]).strip()
+    _call_anthropic("Reply with OK.", key, used_model, system_prompt="Reply OK.", timeout=20)
+    return {"ok": True, "provider": "anthropic", "model": used_model, "message": f"Anthropic ({used_model}) connected."}
 
 
 def generate_viral_package(
     english_srt: str,
     game_title: str = "Gameplay",
     clip_duration: float = 12.0,
-    mode: str = "cloud",
+    mode: str | None = None,
     api_key: str | None = None,
     ollama_url: str | None = None,
     model: str | None = None,
+    base_url: str | None = None,
 ) -> dict[str, Any]:
-    """Generate viral_titles, opening_hook, hinglish_srt, and meme_cues using Gemini or Ollama."""
+    """Generate viral_titles, opening_hook, hinglish_srt, and meme_cues using Ollama or Cloud APIs."""
+    settings = config.load_ai_settings()
+    provider = _resolve_provider(mode, settings)
     prompt = _build_user_prompt(english_srt, game_title, clip_duration)
-    selected_mode = (mode or "cloud").lower().strip()
 
-    if selected_mode in {"ollama", "local", "offline"}:
-        used_model = model or config.OLLAMA_MODEL
-        raw = _enhance_with_ollama(prompt, ollama_url or config.OLLAMA_URL, used_model)
-        provider = "ollama"
+    if provider == "ollama":
+        used_model = (model or settings["ollama_model"]).strip()
+        used_url = _normalize_ollama_base(ollama_url or base_url or settings["ollama_url"])
+        text = _call_ollama(prompt, used_url, used_model)
+    elif provider == "gemini":
+        used_model = (model or settings["gemini_model"]).strip()
+        resolved_key = (api_key or os.getenv("GEMINI_API_KEY") or settings["gemini_api_key"]).strip()
+        text = _call_gemini(prompt, resolved_key, used_model)
+    elif provider == "openai":
+        used_model = (model or settings["openai_model"]).strip()
+        used_url = (base_url or settings["openai_base_url"]).strip()
+        resolved_key = (api_key or os.getenv("OPENAI_API_KEY") or settings["openai_api_key"]).strip()
+        text = _call_openai_compat(prompt, resolved_key, used_url, used_model)
     else:
-        used_model = model or config.GEMINI_MODEL
-        resolved_key = (api_key or os.getenv("GEMINI_API_KEY") or config.GEMINI_API_KEY).strip()
-        raw = _enhance_with_gemini(prompt, resolved_key, used_model)
-        provider = "gemini"
+        used_model = (model or settings["anthropic_model"]).strip()
+        resolved_key = (api_key or os.getenv("ANTHROPIC_API_KEY") or settings["anthropic_api_key"]).strip()
+        text = _call_anthropic(prompt, resolved_key, used_model)
 
+    raw = _extract_json_object(text)
     normalized = _normalize_result(raw, english_srt, clip_duration)
     normalized["provider"] = provider
     normalized["model"] = used_model

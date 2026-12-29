@@ -1,5 +1,22 @@
 # Aftercut Studio
 
+## Download (Windows x64)
+
+- **Portable app (includes `AftercutPro.exe` + `yt-dlp.exe`):** [Download from GitHub Releases (`v1.0.0-beta.1`)](https://github.com/yashraj1232/ViralCut/releases/tag/v1.0.0-beta.1) — extract `Aftercut-Pro-Windows-x64.zip` and double-click `AftercutPro.exe`.
+- **Full `Setup.exe` installer:** Built via [`.github/workflows/build-windows.yml`](.github/workflows/build-windows.yml) (run manually from the Actions tab or push a `v*` tag).
+- **Requirements:** FFmpeg/FFprobe on `PATH` (or placed in `bin\`). Python is not needed when running `AftercutPro.exe`.
+
+## AI Providers & Offline Ollama
+
+Open **AI & Hinglish** in the Pro Studio (`/`) or the AI panel inside the classic **Aftercut Studio UI** (`/classic`) to configure:
+
+- **Ollama Local (Offline)** — auto-detects running status and installed models from `http://localhost:11434`.
+- **Google Gemini API** — default `gemini-2.5-flash`.
+- **OpenAI-Compatible APIs** — OpenAI, Groq, OpenRouter, or LM Studio.
+- **Anthropic Claude API** — default `claude-3-5-sonnet-latest`.
+
+Settings persist locally in `ai_settings.json` inside your writable AftercutPro user data folder (`Documents\AftercutPro`, `%LOCALAPPDATA%\AftercutPro`, or `AFTERCUT_HOME`). API keys are never returned to the browser.
+
 This project includes a responsive SaaS site, dashboard/admin UI, Supabase migrations, and a protected local clipping studio. On this Windows machine Supabase Auth is configured through the ignored `.env`; never commit or display that file. The app is a local beta, and public deployment is blocked pending the checks in [security](docs/SECURITY_REPORT.md) and [deployment](docs/DEPLOYMENT.md). See [setup](docs/SETUP.md), [performance](docs/PERFORMANCE_REPORT.md) and [billing](docs/BILLING.md). Payments remain disabled.
 
 Aftercut turns local gameplay recordings into editable 9:16 highlights. It is an independent creator tool geared toward long open-world sessions and GTA VI recordings.

@@ -1,21 +1,20 @@
 @echo off
 setlocal
-title Aftercut Pro Local Launcher
-
-curl.exe --silent --fail --noproxy "*" --max-time 2 "http://127.0.0.1:8766/api/health" | findstr /c:"Aftercut Pro" >nul 2>&1
-if not errorlevel 1 (
-  start "" "http://127.0.0.1:8766/"
-  exit /b 0
-)
+title Aftercut Pro Desktop Launcher
 
 pushd "%~dp0"
 
-where python >nul 2>&1
-if errorlevel 1 (
+set "PY_CMD="
+where py >nul 2>&1 && set "PY_CMD=py -3"
+if not defined PY_CMD (
+  where python >nul 2>&1 && set "PY_CMD=python"
+)
+
+if not defined PY_CMD (
   echo.
-  echo [ERROR] Python 3.10+ nahi mila.
-  echo Install karo: https://www.python.org/downloads/
-  echo Install karte waqt "Add Python to PATH" tick zaroor karna.
+  echo [ERROR] Python 3.10+ not found.
+  echo Install from: https://www.python.org/downloads/
+  echo Make sure to check "Add Python to PATH" during setup.
   echo.
   pause
   popd
@@ -26,20 +25,19 @@ where ffmpeg >nul 2>&1
 if errorlevel 1 (
   if not exist "bin\ffmpeg.exe" (
     echo.
-    echo [NOTE] FFmpeg nahi mila. Video render karne ke liye ek baar run karo:
+    echo [NOTE] FFmpeg not found. For local video rendering, run once:
     echo   winget install Gyan.FFmpeg
     echo.
   )
 )
 
-echo Starting Aftercut Pro at http://127.0.0.1:8766 ...
-python -B app.py --open
+echo Launching Aftercut Pro as a desktop app window...
+%PY_CMD% -B app.py --app
 set "AFTERCUT_EXIT=%ERRORLEVEL%"
 popd
 if not "%AFTERCUT_EXIT%"=="0" (
   echo.
-  echo Aftercut Pro band ho gaya (exit code %AFTERCUT_EXIT%).
+  echo Aftercut Pro exited with code %AFTERCUT_EXIT%.
   pause
 )
 exit /b %AFTERCUT_EXIT%
-
