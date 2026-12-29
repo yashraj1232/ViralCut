@@ -1,0 +1,21 @@
+{
+  "name": "aftercut-studio",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Aftercut Studio gameplay highlight editor running on Node.js and FFmpeg.",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js && node --check lib/pipeline.js",
+    "lint": "node --check server.js && node --check lib/pipeline.js",
+    "test:database": "node tests/credit_database.cjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
+    "playwright-core": "1.65.2"
+  },
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "express": "^5.3.0"
+  }
+}

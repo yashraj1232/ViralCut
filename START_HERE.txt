@@ -1,0 +1,25 @@
+AFTERCUT PRO - LOCAL / OFFLINE SETUP (WINDOWS)
+==============================================
+
+1. Is ZIP folder ko extract karo (Right-click -> Extract All).
+2. Ek baar ye cheezein install honi chahiye:
+   - Python 3.10+ (install karte waqt "Add Python to PATH" tick karo)
+     https://www.python.org/downloads/
+   - FFmpeg (PowerShell mein ek baar chalao):
+     winget install Gyan.FFmpeg
+   - Optional (AI cloud mode):
+     pip install google-genai
+     (aur apna GEMINI_API_KEY env/.env mein daalo)
+   - Optional (AI offline free mode):
+     Ollama install karo aur ek baar run karo: ollama pull gemma4:2b
+
+3. Uske baad bas "Launch Aftercut.cmd" par DOUBLE-CLICK karo.
+   Browser automatically http://127.0.0.1:8766 par khul jayega!
+
+4. Agar real Setup.exe installer banana hai:
+   - Windows PowerShell mein is folder ke andar run karo:
+     powershell -ExecutionPolicy Bypass -File .\build_windows.ps1
+   - Ya GitHub repo ke "Actions" tab mein "Build Windows Installer (.exe)"
+     workflow chalao aur Aftercut-Pro-Setup.exe artifact download kar lo.
+
+Saare exports aur recordings: Documents\AftercutPro\recordings
